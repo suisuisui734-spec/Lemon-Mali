@@ -177,8 +177,10 @@ Frame* PresentManager::GetRenderFrame() {
 
     // Wait for free presentation frames
     std::unique_lock lock{free_mutex};
-    free_cv.wait(lock, [this] { return !free_queue.empty() || present_failed; });
-    if (present_failed) {
+    free_cv.wait(lock, [this] {
+        return !free_queue.empty() || present_failed.load(std::memory_order_acquire);
+    });
+    if (present_failed.load(std::memory_order_acquire)) {
         throw std::runtime_error("Vulkan presentation thread cannot safely retire frames");
     }
 
@@ -327,7 +329,12 @@ void PresentManager::WaitPresent() {
     // Wait for the present queue to be empty
     {
         std::unique_lock queue_lock{queue_mutex};
-        frame_cv.wait(queue_lock, [this] { return present_queue.empty(); });
+        frame_cv.wait(queue_lock, [this] {
+            return present_queue.empty() || present_failed.load(std::memory_order_acquire);
+        });
+        if (present_failed.load(std::memory_order_acquire)) {
+            return;
+        }
     }
 
     // The above condition will be satisfied when the last frame is taken from the queue.
@@ -369,8 +376,7 @@ void PresentManager::PresentThread(std::stop_token token) {
                                      "Could not retire frame after presentation failure: {}",
                                      skip_except.what());
                         {
-                            std::scoped_lock free_lock{free_mutex};
-                            present_failed = true;
+                            present_failed.store(true, std::memory_order_release);
                         }
                         present_thread.request_stop();
                         frame_cv.notify_all();

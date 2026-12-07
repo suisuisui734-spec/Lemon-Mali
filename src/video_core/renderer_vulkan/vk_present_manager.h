@@ -108,6 +108,8 @@ private:
     bool surface_lost{};
     /// The current frame's copy to the swapchain has been submitted.
     bool frame_submitted{};
+    /// Set when a frame cannot be safely retired; wakes render threads instead of deadlocking.
+    bool present_failed{};
 };
 
 } // namespace Vulkan

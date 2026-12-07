@@ -59,6 +59,15 @@ jobs:
           restore-keys: |
             cpm-${{ runner.os }}-
 
+      - name: Cache Android SDK components
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+            /usr/local/lib/android/sdk/cmake/${{ env.CMAKE_VERSION }}
+            /usr/local/lib/android/sdk/platforms/android-36
+          key: android-sdk-${{ runner.os }}-ndk-${{ env.NDK_VERSION }}-cmake-${{ env.CMAKE_VERSION }}-api36
+
       - name: Install host build tools (glslangValidator, ccache)
         run: |
           sudo apt-get update
@@ -94,8 +103,11 @@ jobs:
       - name: Build APK (standard flavor, Release)
         run: |
           export ANDROID_NDK_ROOT="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+          export CPM_SOURCE_CACHE="$GITHUB_WORKSPACE/.cache/cpm"
           export CCACHE_DIR="$HOME/.cache/ccache"
-          mkdir -p "$CCACHE_DIR"
+          export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+          export CCACHE_COMPILERCHECK=content
+          mkdir -p "$CCACHE_DIR" "$CPM_SOURCE_CACHE"
           ccache --max-size=5G
           chmod +x .ci/android/build.sh
           CCACHE=true .ci/android/build.sh -t standard -b Release ${{ steps.channel.outputs.flag }}

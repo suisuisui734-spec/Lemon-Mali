@@ -169,13 +169,19 @@ bool Swapchain::AcquireNextImage() {
         is_suboptimal = true;
         break;
     case VK_ERROR_OUT_OF_DATE_KHR:
+        // No image was acquired. Do not read image_index or wait on its resource tick.
         is_outdated = true;
-        break;
+        return true;
     case VK_ERROR_SURFACE_LOST_KHR:
         vk::Check(result);
         break;
+    case VK_ERROR_DEVICE_LOST:
+        device.ReportLoss();
+        [[fallthrough]];
     default:
-        LOG_ERROR(Render_Vulkan, "vkAcquireNextImageKHR returned {}", string_VkResult(result));
+        // Continuing would use an undefined/stale image_index and may submit work against
+        // an image that was never acquired.
+        vk::Check(result);
         break;
     }
 
@@ -239,8 +245,12 @@ void Swapchain::Present(VkSemaphore render_semaphore) {
     case VK_ERROR_SURFACE_LOST_KHR:
         vk::Check(result);
         break;
+    case VK_ERROR_DEVICE_LOST:
+        device.ReportLoss();
+        [[fallthrough]];
     default:
-        LOG_CRITICAL(Render_Vulkan, "Failed to present with error {}", string_VkResult(result));
+        // Unexpected presentation failures must not be treated as a successful present.
+        vk::Check(result);
         break;
     }
     ++frame_index;

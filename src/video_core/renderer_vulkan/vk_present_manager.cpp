@@ -4,6 +4,8 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <exception>
+
 #include "common/settings.h"
 #include "common/thread.h"
 #include "core/frontend/emu_window.h"
@@ -370,10 +372,18 @@ void PresentManager::PresentThread(std::stop_token token) {
                 }
             } catch (...) {
                 LOG_CRITICAL(Render_Vulkan, "Presentation thread failed with an unknown exception");
-                present_thread.request_stop();
-                frame_cv.notify_all();
-                free_cv.notify_all();
-                return;
+                if (!frame_submitted) {
+                    try {
+                        SkipFrame(frame);
+                    } catch (...) {
+                        LOG_CRITICAL(Render_Vulkan,
+                                     "Could not retire frame after an unknown presentation failure");
+                        present_thread.request_stop();
+                        frame_cv.notify_all();
+                        free_cv.notify_all();
+                        return;
+                    }
+                }
             }
 
             // Free the frame for reuse only after its completion fence has a valid signal path.

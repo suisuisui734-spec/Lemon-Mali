@@ -213,7 +213,7 @@ struct GPU::Impl {
             LOG_CRITICAL(HW_GPU, "GPU renderer stopped after a presentation failure: {}",
                          exception.what());
         } catch (...) {
-            renderer_failed = true;
+            renderer_failed.store(true, std::memory_order_release);
             LOG_CRITICAL(HW_GPU, "GPU renderer stopped after an unknown presentation failure");
         }
     }

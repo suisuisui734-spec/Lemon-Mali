@@ -203,13 +203,13 @@ struct GPU::Impl {
 
     /// Keep renderer exceptions from escaping the GPU thread entry point.
     void CompositeFrame(std::span<const Tegra::FramebufferConfig> layers) noexcept {
-        if (renderer_failed) {
+        if (renderer_failed.load(std::memory_order_acquire)) {
             return;
         }
         try {
             renderer->Composite(layers);
         } catch (const std::exception& exception) {
-            renderer_failed = true;
+            renderer_failed.store(true, std::memory_order_release);
             LOG_CRITICAL(HW_GPU, "GPU renderer stopped after a presentation failure: {}",
                          exception.what());
         } catch (...) {
@@ -491,7 +491,7 @@ struct GPU::Impl {
     std::deque<size_t> request_swap_counters;
     std::mutex request_swap_mutex;
     u64 pending_composite_fence{};
-    bool renderer_failed{};
+    std::atomic_bool renderer_failed{};
 };
 
 GPU::GPU(Core::System& system, bool is_async, bool use_nvdec)

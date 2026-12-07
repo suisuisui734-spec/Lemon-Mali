@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <exception>
+#include <stdexcept>
 
 #include "common/settings.h"
 #include "common/thread.h"
@@ -176,7 +177,10 @@ Frame* PresentManager::GetRenderFrame() {
 
     // Wait for free presentation frames
     std::unique_lock lock{free_mutex};
-    free_cv.wait(lock, [this] { return !free_queue.empty(); });
+    free_cv.wait(lock, [this] { return !free_queue.empty() || present_failed; });
+    if (present_failed) {
+        throw std::runtime_error("Vulkan presentation thread cannot safely retire frames");
+    }
 
     // Take the frame from the queue
     Frame* frame = free_queue.front();
@@ -364,6 +368,10 @@ void PresentManager::PresentThread(std::stop_token token) {
                         LOG_CRITICAL(Render_Vulkan,
                                      "Could not retire frame after presentation failure: {}",
                                      skip_except.what());
+                        {
+                            std::scoped_lock free_lock{free_mutex};
+                            present_failed = true;
+                        }
                         present_thread.request_stop();
                         frame_cv.notify_all();
                         free_cv.notify_all();
@@ -378,6 +386,10 @@ void PresentManager::PresentThread(std::stop_token token) {
                     } catch (...) {
                         LOG_CRITICAL(Render_Vulkan,
                                      "Could not retire frame after an unknown presentation failure");
+                        {
+                            std::scoped_lock free_lock{free_mutex};
+                            present_failed = true;
+                        }
                         present_thread.request_stop();
                         frame_cv.notify_all();
                         free_cv.notify_all();

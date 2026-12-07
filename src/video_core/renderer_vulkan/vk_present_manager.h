@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <condition_variable>
 #include <mutex>
 #include <boost/container/deque.hpp>
@@ -109,7 +111,7 @@ private:
     /// The current frame's copy to the swapchain has been submitted.
     bool frame_submitted{};
     /// Set when a frame cannot be safely retired; wakes render threads instead of deadlocking.
-    bool present_failed{};
+    std::atomic_bool present_failed{false};
 };
 
 } // namespace Vulkan

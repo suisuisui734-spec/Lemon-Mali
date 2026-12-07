@@ -415,7 +415,7 @@ struct GPU::Impl {
                         free_swap_counters.push_back(current_request_counter);
                     }
                     system.ApplicationMemory().ReportVolatilePages();
-                    renderer->Composite(composite_layers);
+                    CompositeFrame(composite_layers);
                 };
                 for (size_t i = 0; i < num_fences; i++) {
                     syncpoint_manager.RegisterGuestAction(composite_fences[i].id,

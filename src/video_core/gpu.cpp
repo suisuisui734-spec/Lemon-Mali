@@ -201,6 +201,23 @@ struct GPU::Impl {
         system.GetPerfStats().EndGameFrame();
     }
 
+    /// Keep renderer exceptions from escaping the GPU thread entry point.
+    void CompositeFrame(std::span<const Tegra::FramebufferConfig> layers) noexcept {
+        if (renderer_failed) {
+            return;
+        }
+        try {
+            renderer->Composite(layers);
+        } catch (const std::exception& exception) {
+            renderer_failed = true;
+            LOG_CRITICAL(HW_GPU, "GPU renderer stopped after a presentation failure: {}",
+                         exception.what());
+        } catch (...) {
+            renderer_failed = true;
+            LOG_CRITICAL(HW_GPU, "GPU renderer stopped after an unknown presentation failure");
+        }
+    }
+
     /// Performs any additional setup necessary in order to begin GPU emulation.
     /// This can be used to launch any necessary threads and register any necessary
     /// core timing events.
@@ -385,7 +402,7 @@ struct GPU::Impl {
                 if (num_fences == 0) {
                     // A layer the CPU drew can sit on pages it writes without faulting.
                     system.ApplicationMemory().ReportVolatilePages();
-                    renderer->Composite(composite_layers);
+                    CompositeFrame(composite_layers);
                     return;
                 }
                 auto& syncpoint_manager = system.Host1x().GetSyncpointManager();
@@ -474,6 +491,7 @@ struct GPU::Impl {
     std::deque<size_t> request_swap_counters;
     std::mutex request_swap_mutex;
     u64 pending_composite_fence{};
+    bool renderer_failed{};
 };
 
 GPU::GPU(Core::System& system, bool is_async, bool use_nvdec)

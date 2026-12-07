@@ -348,11 +348,39 @@ void PresentManager::PresentThread(std::stop_token token) {
             // before the queue lock goes out of scope. This way the swapchain
             // lock in WaitPresent is guaranteed to occur after here.
             void(std::exchange(lock, std::unique_lock{swapchain_mutex}));
-            CopyToSwapchain(frame);
+            try {
+                CopyToSwapchain(frame);
+            } catch (const std::exception& except) {
+                LOG_CRITICAL(Render_Vulkan, "Presentation thread failed: {}", except.what());
 
-            // Free the frame for reuse
-            std::scoped_lock fl{free_mutex};
-            free_queue.push_back(frame);
+                // If submission did not happen, retire the rendered frame so its render_ready
+                // semaphore is consumed and present_done is signaled before it can be reused.
+                if (!frame_submitted) {
+                    try {
+                        SkipFrame(frame);
+                    } catch (const std::exception& skip_except) {
+                        LOG_CRITICAL(Render_Vulkan,
+                                     "Could not retire frame after presentation failure: {}",
+                                     skip_except.what());
+                        present_thread.request_stop();
+                        frame_cv.notify_all();
+                        free_cv.notify_all();
+                        return;
+                    }
+                }
+            } catch (...) {
+                LOG_CRITICAL(Render_Vulkan, "Presentation thread failed with an unknown exception");
+                present_thread.request_stop();
+                frame_cv.notify_all();
+                free_cv.notify_all();
+                return;
+            }
+
+            // Free the frame for reuse only after its completion fence has a valid signal path.
+            {
+                std::scoped_lock fl{free_mutex};
+                free_queue.push_back(frame);
+            }
             free_cv.notify_one();
         }
     }

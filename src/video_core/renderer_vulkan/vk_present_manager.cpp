@@ -394,7 +394,7 @@ void PresentManager::PresentThread(std::stop_token token) {
                                      "Could not retire frame after an unknown presentation failure");
                         {
                             std::scoped_lock free_lock{free_mutex};
-                            present_failed = true;
+                            present_failed.store(true, std::memory_order_release);
                         }
                         present_thread.request_stop();
                         frame_cv.notify_all();

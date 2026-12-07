@@ -9,6 +9,9 @@ name: Android build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 env:
   NDK_VERSION: "28.2.13676358"
